@@ -59,10 +59,20 @@ export default function Child({ ctx }) {
       .sort((a, b) => new Date(a.created_at) - new Date(b.created_at))
     if (!fresh.length) return
 
-    fresh.forEach((t) => seen.add(t.id))
-    try { localStorage.setItem(key, JSON.stringify([...seen].slice(-200))) } catch { /* 저장 불가 */ }
+    // 기록은 '지금 내역에 있는 보상'만 남기고 개수 제한 없이 보관한다.
+    // (예전엔 마지막 200개만 남겼는데, 보상이 200건을 넘자 최신순 목록에서 가장 새 것들이 잘려 나가
+    //  갱신될 때마다 지난 보상 축하가 계속 다시 떴다.)
+    const live = new Set(rewards.map((t) => t.id))
+    const kept = [...seen].filter((id) => live.has(id))
+    try { localStorage.setItem(key, JSON.stringify([...kept, ...fresh.map((t) => t.id)])) } catch { /* 저장 불가 */ }
 
-    queueRef.current.push(...fresh.map((t) => ({ amount: t.amount, label: t.label })))
+    // 앱이 꺼져 있던 사이 받은 보상은 축하하되, 하루가 지났거나 한꺼번에 많이 쌓인 건 조용히 넘긴다.
+    const celebrateNow = fresh
+      .filter((t) => Date.now() - new Date(t.created_at).getTime() < 24 * 60 * 60 * 1000)
+      .slice(-5)
+    if (!celebrateNow.length) return
+
+    queueRef.current.push(...celebrateNow.map((t) => ({ amount: t.amount, label: t.label })))
     pump()
   }, [data?.tx, data?.me, pump])
 
